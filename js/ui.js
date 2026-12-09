@@ -1,5 +1,6 @@
 // UI core: navigation stack, sheets, toast, mic dock, feedback cards.
 import { S, save, logPractice, addMistakes } from './store.js';
+import { Ears, unlockAudio, setSlow } from './ears.js';
 import { Recorder, stt, speak, stopSpeaking, STT_MODELS } from './speech.js';
 import { checkGrammar, fluency, voiceActivity, coach } from './analysis.js';
 
@@ -83,6 +84,8 @@ export function refreshRoot() {
   const page = pages[0];
   const top = page.body ? page.body.scrollTop : 0;
   page.el.classList.remove('fade');
+  page.cleanup.forEach(f => { try { f(); } catch (e) { /* ignore */ } });
+  page.cleanup = [];
   page.handlers = {};
   rootRender(page);
   if (page.body) page.body.scrollTop = top;
@@ -188,8 +191,8 @@ export const say = (text, rate) => speak(text, rate ? { rate } : {});
 /* ---------- Speech pack setup ---------- */
 export function speechSetup(onReady) {
   const info = STT_MODELS[S.settings.sttModel];
-  const s = sheet(`<h3>Set up offline speech</h3>
-    <p class="muted">To understand what you say without internet, the app downloads a speech recognition pack once (${info.size}). After that everything works offline, and your voice never leaves your iPhone.</p>
+  const s = sheet(`<h3>One quick download</h3>
+    <p class="muted">Your iPhone's instant speech recognition isn't available here, so I'll use a small speech pack that runs on the phone (${info.size}, once). After that it works offline, and your voice never leaves your iPhone.</p>
     <div class="gap"></div>
     <div class="card"><div class="row"><div class="badge">${I.wave}</div><div class="grow"><div class="b">Speech pack · ${info.label}</div><div class="small muted" id="sp-status">Best on Wi-Fi. Takes about a minute.</div></div></div>
       <div class="gap"></div><div class="progress"><i id="sp-bar" style="width:0%"></i></div></div>
@@ -224,97 +227,67 @@ export function typeSheet(title, onText) {
   setTimeout(() => $('#ty', s.el).focus(), 450);
 }
 
-/* ---------- Mic dock ---------- */
-// opts: { onResult({text, duration, pcm, blob, typed}), maxSec, hint, right: {icon, act, label}, noType }
+/* ---------- Mic dock (drills and topic talks) ---------- */
+// Uses the same fast listener as calls: words appear as you speak, and the answer is taken when you pause.
+// opts: { onResult({text, duration, pcm, blob, typed}), maxSec, minSec, hint, right: {icon, act, label}, onTick, nudge }
 export function micDock(page, opts) {
   const dock = document.createElement('div');
   dock.className = 'dock';
-  dock.innerHTML = `<div class="hint"></div><div class="ctl">
+  dock.innerHTML = `<div class="hint"></div><div class="live-said"></div><div class="ctl">
     <button class="side-btn ${opts.left ? '' : 'blank'}" data-act="${opts.left ? opts.left.act : ''}" aria-label="${opts.left ? esc(opts.left.label) : ''}">${opts.left ? opts.left.icon : ''}</button>
     <button class="mic" data-act="mic" aria-label="Record"><span class="pulse"></span><span class="ic">${I.mic}</span></button>
     <button class="side-btn ${opts.right ? '' : 'blank'}" data-act="${opts.right ? opts.right.act : ''}" aria-label="${opts.right ? esc(opts.right.label) : ''}">${opts.right ? opts.right.icon : ''}</button></div>`;
   page.el.appendChild(dock);
-  const hintEl = $('.hint', dock), micEl = $('.mic', dock), icEl = $('.ic', dock), pulse = $('.pulse', dock);
-  const rec = new Recorder();
-  let state = 'idle', raf = 0, baseHint = opts.hint || 'Tap to speak';
-  const maxSec = opts.maxSec || 60;
+  const hintEl = $('.hint', dock), liveEl = $('.live-said', dock), micEl = $('.mic', dock), icEl = $('.ic', dock), pulse = $('.pulse', dock);
+  let state = 'idle', baseHint = opts.hint || 'Tap to speak', t0 = 0, tick = 0, said = '';
   hintEl.textContent = baseHint;
-
+  if (opts.minSec) setSlow(true);
+  const ears = new Ears({
+    level: v => { pulse.style.transform = `scale(${1 + v * 0.75})`; },
+    interim: text => { said = text; liveEl.textContent = text; },
+    thinking: () => setState('busy'),
+    final: r => { setState('idle'); liveEl.textContent = ''; said = ''; opts.onResult(r); },
+    empty: () => { setState('idle'); liveEl.textContent = ''; hintEl.textContent = "I didn't hear anything — tap and try again"; },
+    needPack: () => { setState('idle'); speechSetup(() => start()); },
+    engine: (k, why) => { if (why) toast('Switched to on-phone listening', 2600); },
+    error: code => { setState('idle'); toast(code === 'mic-denied' ? 'Microphone blocked. Allow it in iPhone Settings → Apps → Safari.' : 'Microphone problem: ' + code, 4200); },
+  });
   function setState(s) {
     state = s;
     micEl.classList.toggle('rec', s === 'rec');
     micEl.classList.toggle('busy', s === 'busy');
     icEl.innerHTML = s === 'rec' ? I.stop : s === 'busy' ? '<span class="spin"></span>' : I.mic;
+    clearInterval(tick);
+    if (s === 'rec') {
+      t0 = performance.now();
+      tick = setInterval(() => {
+        const t = (performance.now() - t0) / 1000;
+        const clock = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+        hintEl.textContent = said ? 'Listening… ' + clock + ' · pause when you finish' : 'Go ahead — I am listening';
+        if (opts.onTick) opts.onTick(t);
+        if (t >= (opts.maxSec || 90)) ears.now();
+      }, 250);
+    }
     if (s === 'idle') { hintEl.textContent = baseHint; pulse.style.transform = ''; }
   }
-  // Like a person on a call: notice when the learner has started talking and when they have finished.
-  let heardAt = 0, quietAt = 0, auto = false;
-  function tick() {
-    if (state !== 'rec') return;
-    pulse.style.transform = `scale(${1 + rec.level * 0.75})`;
-    const t = rec.elapsed();
-    // Nobody has to press a button to finish: after a few seconds without speech the answer is taken.
-    const gap = S.settings.pause || 4;
-    if (rec.talking) { if (!heardAt) heardAt = t; quietAt = 0; } else if (!quietAt) quietAt = t;
-    const quiet = quietAt ? t - quietAt : 0;
-    const early = opts.minSec && t < opts.minSec; // e.g. a 2-minute talk: silence does not end it early
-    const clock = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    hintEl.textContent = !heardAt ? 'Go ahead — I am listening' : early && quiet > gap ? (opts.nudge ? opts.nudge(t) : 'Keep going…') + ' · ' + clock : quiet > 1.5 ? `Finishing in ${Math.max(1, Math.ceil(gap - quiet))}… keep talking to continue` : 'Listening… ' + clock;
-    if (opts.onTick) opts.onTick(t);
-    if (t >= maxSec) return finish();
-    if (opts.autoStop !== false) {
-      if (heardAt && !early && quiet > gap) return finish();
-      if (!heardAt && t > 12) { cancelAnimationFrame(raf); rec.cancel(); setState('idle'); hintEl.textContent = 'Tap the mic when you are ready'; return; }
-    }
-    raf = requestAnimationFrame(tick);
-  }
-  async function start(silent) {
-    if (!stt.installed) { if (!silent) speechSetup(); return; }
+  function start() {
     if (state !== 'idle') return;
-    stopSpeaking();
-    heardAt = 0; quietAt = 0; auto = !!silent;
-    try {
-      await rec.start();
-      setState('rec');
-      if (opts.onStart) opts.onStart();
-      raf = requestAnimationFrame(tick);
-      stt.load().catch(() => {});
-    } catch (err) {
-      setState('idle');
-      if (silent) return; // hands-free start was refused: the learner simply taps the mic instead
-      toast(/denied|NotAllowed/i.test(String(err)) ? 'Microphone blocked. Allow it for this app in iPhone Settings.' : 'Microphone error: ' + err.message, 4200);
-    }
+    stopSpeaking(); unlockAudio();
+    said = ''; liveEl.textContent = '';
+    setState('rec');
+    if (opts.onStart) opts.onStart();
+    ears.listen();
   }
-  async function finish() {
-    cancelAnimationFrame(raf);
-    setState('busy');
-    hintEl.textContent = 'Understanding what you said…';
-    try {
-      const r = await rec.stop();
-      if (!r || r.duration < 0.5) { setState('idle'); toast('Too short — hold on a little longer'); return; }
-      // No voice in the recording: do not send silence to the recogniser (it is slow and invents words).
-      const va = voiceActivity(r.pcm);
-      const text = !va || va.silent || va.speaking < 0.25 ? '' : await stt.transcribe(r.pcm);
-      setState('idle');
-      if (!text) { toast("I couldn't hear anything. Try again a little louder."); return; }
-      opts.onResult({ text, duration: r.duration, pcm: r.pcm, blob: r.blob, typed: false });
-    } catch (err) {
-      setState('idle');
-      toast('Could not transcribe: ' + err.message, 4200);
-    }
-  }
-  page.on({
-    mic: () => { if (micEl.disabled) return; if (state === 'idle') start(); else if (state === 'rec') finish(); },
-  });
+  page.on({ mic: () => { if (micEl.disabled) return; if (state === 'idle') start(); else if (state === 'rec') { if (said) ears.now(); else { ears.stop(); setState('idle'); } } } });
   // Test hook (no UI): feed an answer as text, as if it had been spoken and recognised.
   dock._simulate = text => opts.onResult({ text, duration: Math.max(3, text.split(/\s+/).length / 2.3), pcm: null, blob: null, typed: true });
-  page.cleanup.push(() => { cancelAnimationFrame(raf); rec.cancel(); });
+  page.cleanup.push(() => { clearInterval(tick); ears.stop(); if (opts.minSec) setSlow(false); });
   return {
     el: dock,
     setHint(t) { baseHint = t; if (state === 'idle') hintEl.textContent = t; },
     enable(v) { micEl.disabled = !v; $$('.side-btn', dock).forEach(b => { if (!b.classList.contains('blank')) b.disabled = !v; }); },
     show(v) { dock.style.display = v ? '' : 'none'; },
-    listen() { if (!micEl.disabled && !document.querySelector('.sheet.on')) start(true); }, // hands-free: open the mic without a tap
+    listen() { if (!micEl.disabled && !document.querySelector('.sheet.on')) start(); },
     get busy() { return state !== 'idle'; },
   };
 }
