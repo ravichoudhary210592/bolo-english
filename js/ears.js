@@ -5,7 +5,7 @@
 //            so only the last second or two is left when you stop. Works offline.
 // The app tries 'apple' first and switches to 'local' by itself if the iPhone does not answer.
 import { S, save } from './store.js';
-import { getMic, stt } from './speech.js';
+import { getMic, stt, audioCtx } from './speech.js';
 
 const SRC = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 const standalone = () => window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
@@ -137,16 +137,8 @@ class AppleEars {
 }
 
 /* ---------------- On-phone Moonshine with streaming pieces ---------------- */
-let sharedCtx = null;
-async function audioCtx() {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!sharedCtx || sharedCtx.state === 'closed') sharedCtx = new AC();
-  if (sharedCtx.state === 'suspended') await Promise.race([sharedCtx.resume(), new Promise(r => setTimeout(r, 600))]);
-  return sharedCtx;
-}
 export async function unlockAudio() {
   try { const c = await audioCtx(); const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(); } catch (e) { /* ignore */ }
-  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) { /* ignore */ }
 }
 
 class LocalEars {
