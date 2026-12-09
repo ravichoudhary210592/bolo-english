@@ -10,14 +10,14 @@ export const ACCENTS = {
 };
 // acc = accent, live = voice name used in live talk
 export const PEOPLE = [
-  { name: 'Maya', model: 'avaturn', hairTint: '#3a2a24', skinTint: '#d8b49c', eyeTint: '#7a5a48', g: 'f', acc: 'in', live: 'Sulafat', skin: '#E3AC84', hair: '#2A1A16', style: 'long', shirt: '#7C4DF2', bg: '#E9E4FF' },
-  { name: 'Arjun', model: 'avatarsdk', skinTint: '#d9b39a', eyeTint: '#9a7a62', darkHair: 1, g: 'm', acc: 'in', live: 'Achird', skin: '#D49A6E', hair: '#1E1512', style: 'short', shirt: '#0E9F8E', bg: '#DDF5F0' },
-  { name: 'Priya', model: 'avaturn', hairTint: '#2e2220', skinTint: '#cfa489', eyeTint: '#6a4a3a', g: 'f', acc: 'in', live: 'Leda', skin: '#C98E62', hair: '#1B1210', style: 'bun', shirt: '#F08A3C', bg: '#FFEBD9' },
-  { name: 'Emma', model: 'avaturn', g: 'f', acc: 'uk', live: 'Kore', skin: '#F6D2B8', hair: '#D9A441', style: 'long', shirt: '#12A66A', bg: '#DFF6EA' },
-  { name: 'Daniel', model: 'avatarsdk', hairTint: '#8a6a55', g: 'm', acc: 'uk', live: 'Charon', skin: '#F0C3A0', hair: '#5A3A22', style: 'side', shirt: '#3B82F6', bg: '#E1EEFF' },
-  { name: 'James', model: 'avatarsdk', skinTint: '#c49478', eyeTint: '#9a7a62', darkHair: 1, g: 'm', acc: 'uk', live: 'Orus', skin: '#8D5B3E', hair: '#17100D', style: 'short', shirt: '#6D5BD0', bg: '#E8E4FA', beard: true },
-  { name: 'Sarah', model: 'avaturn', hairTint: '#f0d2a8', g: 'f', acc: 'au', live: 'Aoede', skin: '#F3C9A9', hair: '#8A4B2A', style: 'bob', shirt: '#E0619F', bg: '#FFE6F0' },
-  { name: 'Tom', model: 'avatarsdk', g: 'm', acc: 'au', live: 'Zubenelgenubi', skin: '#EFC09B', hair: '#B8632E', style: 'side', shirt: '#E0483E', bg: '#FFE4E1', beard: true },
+  { name: 'Maya', kv: 'af_heart', model: 'avaturn', hairTint: '#3a2a24', skinTint: '#d8b49c', eyeTint: '#7a5a48', g: 'f', acc: 'in', live: 'Sulafat', skin: '#E3AC84', hair: '#2A1A16', style: 'long', shirt: '#7C4DF2', bg: '#E9E4FF' },
+  { name: 'Arjun', kv: 'am_michael', model: 'avatarsdk', skinTint: '#d9b39a', eyeTint: '#9a7a62', darkHair: 1, g: 'm', acc: 'in', live: 'Achird', skin: '#D49A6E', hair: '#1E1512', style: 'short', shirt: '#0E9F8E', bg: '#DDF5F0' },
+  { name: 'Priya', kv: 'af_bella', model: 'avaturn', hairTint: '#2e2220', skinTint: '#cfa489', eyeTint: '#6a4a3a', g: 'f', acc: 'in', live: 'Leda', skin: '#C98E62', hair: '#1B1210', style: 'bun', shirt: '#F08A3C', bg: '#FFEBD9' },
+  { name: 'Emma', kv: 'bf_emma', model: 'avaturn', g: 'f', acc: 'uk', live: 'Kore', skin: '#F6D2B8', hair: '#D9A441', style: 'long', shirt: '#12A66A', bg: '#DFF6EA' },
+  { name: 'Daniel', kv: 'bm_george', model: 'avatarsdk', hairTint: '#8a6a55', g: 'm', acc: 'uk', live: 'Charon', skin: '#F0C3A0', hair: '#5A3A22', style: 'side', shirt: '#3B82F6', bg: '#E1EEFF' },
+  { name: 'James', kv: 'bm_fable', model: 'avatarsdk', skinTint: '#c49478', eyeTint: '#9a7a62', darkHair: 1, g: 'm', acc: 'uk', live: 'Orus', skin: '#8D5B3E', hair: '#17100D', style: 'short', shirt: '#6D5BD0', bg: '#E8E4FA', beard: true },
+  { name: 'Sarah', kv: 'af_nicole', model: 'avaturn', hairTint: '#f0d2a8', g: 'f', acc: 'au', live: 'Aoede', skin: '#F3C9A9', hair: '#8A4B2A', style: 'bob', shirt: '#E0619F', bg: '#FFE6F0' },
+  { name: 'Tom', kv: 'am_puck', model: 'avatarsdk', g: 'm', acc: 'au', live: 'Zubenelgenubi', skin: '#EFC09B', hair: '#B8632E', style: 'side', shirt: '#E0483E', bg: '#FFE4E1', beard: true },
 ];
 
 function pool() {
