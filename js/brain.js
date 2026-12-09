@@ -18,7 +18,13 @@ const lc = s => s && !/^I\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
 const ACKS = /^(got it|that makes sense|thanks for sharing( that)?|thanks for that|okay|ok|right|i see|great|perfect|sure|alright|all right|fair enough|understood|thanks|thank you|good|nice|lovely|brilliant|excellent|wonderful|interesting|that's (helpful|great|good|clear|fair|useful|interesting|really helpful)|makes sense|good to know|appreciate (that|it))[^.!?]{0,40}[.!?]\s+/i;
 
 // A shuffle bag: no line repeats until the whole set has been used.
-function bag(list) { let pool = []; return () => { if (!pool.length) pool = list.slice().sort(() => Math.random() - 0.5); return pool.pop(); }; }
+function bag(list) {
+  let pool = [];
+  const fill = () => { if (!pool.length) pool = list.slice().sort(() => Math.random() - 0.5); };
+  const take = () => { fill(); return pool.pop(); };
+  take.peek = () => { fill(); return pool[pool.length - 1]; };
+  return take;
+}
 
 function salient(text) {
   // A proper noun or a number with a unit is what a listener would echo back ("Bengaluru — nice!").
@@ -268,6 +274,17 @@ export function makeBrain(o) {
     if (state.mode === 'story' && state.story) return { hint: 'Start with: "It was about a man who..."', sample: '' };
     return { hint: 'Answer in two or three sentences. Add a reason or an example.', sample: '' };
   }
-  return { opening, reply, hint, issues, get last() { return state.last; }, get mode() { return state.mode; }, get line() { return state.rhyme ? state.rhyme.lines[state.rhymeLine] : ''; } };
+  // Lines that are likely to come next — prepared in advance so the reply can start at once.
+  function upcoming() {
+    const out = [R.neutral.peek(), R.positive.peek(), R.negative.peek(), R.probe.peek()];
+    if (state.mode === 'scene' && scn) { const t = scn.turns[(state.scnIdx || 0) + 1]; if (t) out.push(cap(t.partner.replace(ACKS, ''))); else if (scn.closing) out.push(scn.closing); }
+    if (state.mode === 'chat') {
+      if (state.cur && !state.followed) out.push(...state.cur.follow);
+      const t = topic(); const q = t.questions.find(x => !state.asked.has(x.q)); if (q) out.push(q.q);
+    }
+    if (state.mode === 'rhyme' && state.rhyme) { const nx = state.rhyme.lines[state.rhymeLine + 1]; if (nx) out.push(nx); }
+    return out;
+  }
+  return { opening, reply, hint, issues, upcoming, get last() { return state.last; }, get mode() { return state.mode; }, get line() { return state.rhyme ? state.rhyme.lines[state.rhymeLine] : ''; } };
 }
 export { RHYMES, STORIES, SPARKS };
