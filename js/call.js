@@ -1,13 +1,13 @@
 // The call: a full-screen video call with a living character. You speak, it hears you as you talk,
 // replies the moment you stop, and you can interrupt it at any time — like talking to a person.
 import { S, save, logPractice, logSession, markDone, addMistakes } from './store.js';
-import { speak, stopSpeaking, speechEvents, stt } from './speech.js';
+import { speak, stopSpeaking, speechEvents, stt, prefetch, dropPrefetch, natural } from './speech.js';
 import { Ears, unlockAudio, appleAvailable, setSlow } from './ears.js';
 import { makeBrain } from './brain.js';
 import { mountPerson, sceneSVG, sceneFor } from './person.js';
 import { mountFace } from './face.js';
 import { personFor, coach, ACCENTS } from './avatar.js';
-import { $, esc, I, push, pop, replace, sheet, toast, speechSetup, issuesHTML, fmtMin, playBlob } from './ui.js';
+import { $, esc, I, push, pop, replace, sheet, toast, speechSetup, voiceSetup, issuesHTML, fmtMin, playBlob } from './ui.js';
 import { fluency, words as wordsOf } from './analysis.js';
 import { addXP, track, levelInfo } from './game.js';
 import { sfx, confetti } from './sfx.js';
@@ -18,6 +18,12 @@ export function startCall(opts) {
   unlockAudio(); sfx.unlock();
   try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ }
   if (!appleAvailable() && !stt.installed) return speechSetup(() => push(p => callScreen(p, opts)));
+  if (!natural.installed && S.settings.voiceEngine !== 'phone' && !S.settings.voiceAsked && navigator.onLine) {
+    S.settings.voiceAsked = 1; save();
+    const sh = voiceSetup(() => push(p => callScreen(p, opts)));
+    const orig = sh.onClose; sh.onClose = () => { if (orig) orig(); if (!natural.installed) push(p => callScreen(p, opts)); };
+    return;
+  }
   push(p => callScreen(p, opts));
 }
 
@@ -58,7 +64,7 @@ function callScreen(page, opts) {
   const person = mountFace($('.call-person', page.el), P, { lipsync: true, crop: 'call' });
   const capThem = $('.cap-them', page.el), capMe = $('.cap-me', page.el), status = $('.call-status', page.el), mic = $('.call-mic', page.el);
   const timerEl = $('.call-timer', page.el), engEl = $('.call-eng', page.el), xpEl = $('.xp-float', page.el);
-  const voice = { gender: P.g };
+  const voice = { gender: P.g, kv: P.kv };
   const turns = [], answers = [];
   let st = 'idle', ended = false, spoken = 0, liveStart = 0, lastNodWords = 0, quietTimer = 0;
   const t0 = Date.now();
@@ -148,6 +154,7 @@ function callScreen(page, opts) {
     capMe.textContent = ''; lastNodWords = 0;
     setState('listening'); sfx.listen();
     ears.listen();
+    prefetch(brain.upcoming(), voice);
     clearTimeout(quietTimer);
     quietTimer = setTimeout(() => { if (st === 'listening' && !spokenNow()) setStatus('Take your time — tap 💡 if you need an idea'); }, 9000);
   }
@@ -184,7 +191,7 @@ function callScreen(page, opts) {
   function finish(natural) {
     if (ended) return;
     ended = true;
-    clearInterval(clock); clearTimeout(quietTimer); ears.stop(); stopSpeaking(); setSlow(false);
+    clearInterval(clock); clearTimeout(quietTimer); ears.stop(); stopSpeaking(); dropPrefetch(); setSlow(false);
     speechEvents.removeEventListener('boundary', onBoundary);
     person.destroy();
     const mine = answers;
