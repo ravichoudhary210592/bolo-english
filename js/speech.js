@@ -40,8 +40,131 @@ function pickVoice(gender) {
   return list.find(v => /en[-_]US/i.test(v.lang)) || list[0];
 }
 let speakToken = 0;
-export function stopSpeaking() { speakToken++; try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } speechEvents.dispatchEvent(new Event('end')); }
+/* ---------- Shared audio output (also used by the listener) ---------- */
+let sharedCtx = null;
+export async function audioCtx() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!sharedCtx || sharedCtx.state === 'closed') sharedCtx = new AC();
+  if (sharedCtx.state === 'suspended') await Promise.race([sharedCtx.resume(), new Promise(r => setTimeout(r, 600))]);
+  return sharedCtx;
+}
+
+/* ---------- Natural voice (Piper neural voices, on the phone) ---------- */
+export const VOICES = { f: 'en_US-hfc_female-medium', m: 'en_US-hfc_male-medium' };
+export const NATURAL_MB = 120;
+const ttsWorkerURL = new URL('./tts-worker.js', import.meta.url);
+let ttsWorker = null, ttsSeq = 0;
+const ttsPending = new Map();
+function ttsEnsure() {
+  if (ttsWorker) return ttsWorker;
+  ttsWorker = new Worker(ttsWorkerURL, { type: 'module' });
+  ttsWorker.onmessage = e => {
+    const d = e.data;
+    if (d.type === 'progress') { if (natural.onProgress) natural.onProgress(d); return; }
+    const p = ttsPending.get(d.id); if (!p) return;
+    ttsPending.delete(d.id);
+    if (d.type === 'error') p.reject(new Error(d.message)); else p.resolve(d);
+  };
+  ttsWorker.onerror = e => { const err = new Error(e.message || 'Voice engine stopped'); ttsPending.forEach(p => p.reject(err)); ttsPending.clear(); ttsWorker = null; natural.loaded = false; gens.clear(); };
+  return ttsWorker;
+}
+function ttsCall(msg, transfer) {
+  const w = ttsEnsure(); const id = ++ttsSeq;
+  return new Promise((resolve, reject) => { ttsPending.set(id, { resolve, reject }); w.postMessage({ ...msg, id }, transfer || []); });
+}
+export const natural = {
+  loaded: false, loading: null, onProgress: null,
+  get installed() { return S.packs.tts === 'piper-hfc'; },
+  get active() { return S.settings.voiceEngine !== 'phone' && this.installed; },
+  load(onProgress) {
+    if (this.loaded) return Promise.resolve(true);
+    if (onProgress) this.onProgress = onProgress;
+    if (this.loading) return this.loading;
+    this.loading = ttsCall({ type: 'load', voices: [VOICES.f, VOICES.m] }).then(() => { this.loaded = true; S.packs.tts = 'piper-hfc'; save(); return true; }).finally(() => { this.loading = null; });
+    return this.loading;
+  },
+  warm() { if (this.installed && !this.loaded && !this.loading) this.load().catch(() => {}); },
+  async remove() { try { await ttsCall({ type: 'remove' }); } catch (e) { /* ignore */ } S.packs.tts = ''; this.loaded = false; gens.clear(); save(); },
+};
+// Made sentences, kept so a line said again (or prepared in advance) plays at once.
+const gens = new Map();
+function synth(text, voice, prio) {
+  const key = voice + '|' + text;
+  const have = gens.get(key);
+  if (have) { if (!prio && have.prio && !have.done) { have.prio = 0; ttsEnsure().postMessage({ type: 'gen', text, voice, prio: 0, id: -1 }); } return have.p; }
+  const entry = { prio };
+  entry.p = ttsCall({ type: 'gen', text, voice, prio }).then(r => { entry.done = true; return r; }, err => { gens.delete(key); throw err; });
+  gens.set(key, entry);
+  if (gens.size > 160) gens.delete(gens.keys().next().value);
+  return entry.p;
+}
+const split = text => {
+  const parts = (text.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g) || [text]).map(s => s.trim()).filter(Boolean);
+  return parts.flatMap(s => s.length > 150 ? s.split(/(?<=[—;:])\s+/) : [s]);
+};
+const voiceOf = opts => (opts.gender === 'm' ? VOICES.m : VOICES.f);
+// Prepare lines that will probably be said next (while the learner is talking).
+export function prefetch(texts, opts = {}) {
+  if (!natural.active || !natural.loaded) return;
+  const voice = voiceOf(opts);
+  for (const t of texts) if (t) for (const p of split(t)) synth(p, voice, 1).catch(() => {});
+}
+export function dropPrefetch() { if (ttsWorker) ttsWorker.postMessage({ type: 'drop' }); }
+const wordMsEst = w => 90 + w.replace(/[^a-z]/gi, '').length * 62;
+function estimate(text) { let t = 0; const re = /[A-Za-z'’]+|[,.!?;:—-]/g; let m; while ((m = re.exec(text))) { const tok = m[0]; if (/^[,;:—-]$/.test(tok)) t += 170; else if (/^[.!?]$/.test(tok)) t += 300; else t += wordMsEst(tok); } return Math.max(200, t); }
+const liveSources = new Set();
+function stopNatural() { liveSources.forEach(s => { try { s.onended = null; s.stop(); } catch (e) { /* ignore */ } }); liveSources.clear(); }
+
+async function speakNatural(text, opts, my) {
+  const ctx = await audioCtx();
+  const voice = voiceOf(opts);
+  const rateMul = Math.max(0.75, Math.min(1.25, opts.rate || S.settings.rate || 1));
+  let offset = 0;
+  const jobs = split(text).map(p => { const at = text.indexOf(p, offset); offset = at >= 0 ? at + p.length : offset; return { p, at: Math.max(0, at), job: synth(p, voice, 0) }; });
+  let tEnd = ctx.currentTime, first = true;
+  for (const j of jobs) {
+    let r;
+    try { r = await j.job; } catch (e) { if (first) throw e; break; }
+    if (my !== speakToken) return false;
+    const buf = ctx.createBuffer(1, r.audio.length, r.rate); buf.copyToChannel(r.audio, 0);
+    const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rateMul; src.connect(ctx.destination);
+    const dur = buf.duration / rateMul;
+    const start = Math.max(ctx.currentTime + 0.03, tEnd);
+    src.start(start); tEnd = start + dur; liveSources.add(src); src.onended = () => liveSources.delete(src);
+    // Tell the face what is being said and how long it takes, so the lips follow the real audio.
+    const lead = Math.max(0, (start - ctx.currentTime) * 1000), durMs = dur * 1000;
+    const rate = estimate(j.p) / Math.max(200, durMs - 100);
+    setTimeout(() => {
+      if (my !== speakToken) return;
+      speechEvents.dispatchEvent(new CustomEvent('start', { detail: { text: j.p, rate, t: performance.now() } }));
+      let t = 0; const re = /[A-Za-z'’]+|[,.!?;:—-]/g; let m;
+      while ((m = re.exec(j.p))) {
+        const tok = m[0];
+        if (/^[,;:—-]$/.test(tok)) { t += 170 / rate; continue; } if (/^[.!?]$/.test(tok)) { t += 300 / rate; continue; }
+        const i = j.at + m.index;
+        setTimeout(() => { if (my === speakToken) speechEvents.dispatchEvent(new CustomEvent('boundary', { detail: { i, name: 'caption', text } })); }, t);
+        t += wordMsEst(tok) / rate;
+      }
+    }, lead);
+    first = false;
+  }
+  await new Promise(r => setTimeout(r, Math.max(0, (tEnd - ctx.currentTime) * 1000) + 60));
+  return my === speakToken;
+}
+
+export function stopSpeaking() { speakToken++; try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } stopNatural(); speechEvents.dispatchEvent(new Event('end')); }
 export function speak(text, opts = {}) {
+  if (!text) return Promise.resolve(false);
+  if (natural.active && navigator.onLine !== undefined) {
+    stopSpeaking();
+    const my = speakToken;
+    if (!natural.loaded) natural.load().catch(() => {});
+    if (natural.loaded) return speakNatural(text, opts, my).then(ok => { if (my === speakToken) speechEvents.dispatchEvent(new Event('end')); return ok; })
+      .catch(() => speakPhone(text, opts));
+  }
+  return speakPhone(text, opts);
+}
+function speakPhone(text, opts = {}) {
   return new Promise(resolve => {
     if (!('speechSynthesis' in window) || !text) return resolve(false);
     stopSpeaking();
