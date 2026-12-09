@@ -1,6 +1,6 @@
 // App start: tab bar, first-run flow, offline service worker.
 import { S, saveNow } from './store.js';
-import { stt } from './speech.js';
+import { stt, natural } from './speech.js';
 import { I, setRoot, toast } from './ui.js';
 import { homeTab, meTab, onboarding } from './home.js';
 import { speakTab } from './speak.js';
@@ -32,6 +32,7 @@ function start() {
   go('home');
   // The on-phone pack is only needed when instant listening is not available; warm it in that case.
   if (!appleAvailable()) setTimeout(() => stt.warm(), 1200);
+  setTimeout(() => natural.warm(), 600);
 }
 if (S.onboarded) start(); else onboarding(start);
 
