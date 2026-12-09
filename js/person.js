@@ -159,7 +159,7 @@ export function mountPerson(host, P, opts = {}) {
     speech = { words, t0: performance.now(), rate, boundary: null, question: /\?\s*$/.test(text) };
   };
   const onBoundary = e => {
-    if (!speech || !e.detail || e.detail.name === 'sentence') return;
+    if (!speech || !e.detail || e.detail.name === 'sentence' || e.detail.name === 'caption') return;
     const i = e.detail.i;
     let idx = speech.words.findIndex(w => w.i >= i);
     if (idx < 0) idx = speech.words.length - 1;
