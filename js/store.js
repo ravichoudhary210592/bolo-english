@@ -4,8 +4,8 @@ const KEY = 'bolo.v1';
 const DEFAULTS = {
   onboarded: false,
   profile: { name: '', level: 'B2', goal: 10 },
-  settings: { voice: '', rate: 1, sttModel: 'onnx-community/moonshine-tiny-ONNX', llmModel: 'onnx-community/Qwen2.5-0.5B-Instruct', hindi: true, autoSpeak: true, handsFree: true, coachEach: false, accent: 'in', partner: 'any', pause: 4, livePause: 2.5, geminiKey: '', liveVariant: 0, replySpeed: 'natural', recLang: 'en-IN', ears: 'auto', sounds: true, captions: true, realistic: true },
-  packs: { stt: '', llm: '' },
+  settings: { voice: '', rate: 1, sttModel: 'onnx-community/moonshine-tiny-ONNX', llmModel: 'onnx-community/Qwen2.5-0.5B-Instruct', hindi: true, autoSpeak: true, handsFree: true, coachEach: false, accent: 'in', partner: 'any', pause: 4, livePause: 2.5, geminiKey: '', liveVariant: 0, replySpeed: 'natural', recLang: 'en-IN', ears: 'auto', sounds: true, captions: true, realistic: true, voiceEngine: 'natural', voiceAsked: 0 },
+  packs: { stt: '', llm: '', tts: '' },
   days: {},        // 'YYYY-MM-DD' -> { sec, sessions, words, wpmSum, wpmN, pronSum, pronN }
   history: [],     // recent sessions: { t, kind, title, sec, score, wpm }
   mistakes: [],    // { found, better, why, hi, n, t, done }
