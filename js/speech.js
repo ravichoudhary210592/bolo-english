@@ -50,11 +50,14 @@ export function speak(text, opts = {}) {
     const v = pickVoice(opts.gender || 'f');
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
     u.rate = opts.rate || S.settings.rate || 1;
+    if (opts.pitch) u.pitch = opts.pitch;
     let done = false;
     const finish = ok => { if (done) return; done = true; clearTimeout(timer); if (my === speakToken) speechEvents.dispatchEvent(new Event('end')); resolve(ok && my === speakToken); };
-    u.onstart = () => speechEvents.dispatchEvent(new Event('start'));
-    u.onboundary = () => speechEvents.dispatchEvent(new Event('boundary'));
-    setTimeout(() => { if (!done && my === speakToken) speechEvents.dispatchEvent(new Event('start')); }, 60); // some iOS versions never fire 'start'
+    let started = false;
+    const begin = () => { if (started || my !== speakToken) return; started = true; speechEvents.dispatchEvent(new CustomEvent('start', { detail: { text, rate: u.rate, t: performance.now() } })); };
+    u.onstart = begin;
+    u.onboundary = e => { begin(); speechEvents.dispatchEvent(new CustomEvent('boundary', { detail: { i: e.charIndex, n: e.charLength || 0, name: e.name, text } })); };
+    setTimeout(begin, 120); // some iOS versions never fire 'start'
     u.onend = () => finish(true);
     u.onerror = () => finish(false);
     // iOS sometimes never fires 'end'; never let the app hang on it.
@@ -195,8 +198,9 @@ class Bridge {
 }
 
 export const STT_MODELS = {
-  'onnx-community/whisper-base.en': { label: 'Accurate', size: '77 MB' },
-  'onnx-community/whisper-tiny.en': { label: 'Fast', size: '41 MB' },
+  'onnx-community/moonshine-tiny-ONNX': { label: 'Fast', size: '27 MB' },
+  'onnx-community/moonshine-base-ONNX': { label: 'More accurate', size: '60 MB' },
+  'onnx-community/whisper-base.en': { label: 'Classic (slow)', size: '77 MB' },
 };
 export const LLM_MODELS = {
   'onnx-community/Qwen2.5-0.5B-Instruct': { label: 'Compact partner', size: '483 MB' },
@@ -265,7 +269,7 @@ export async function removePack(kind) {
   try {
     const cache = await caches.open('transformers-cache');
     const keys = await cache.keys();
-    const pat = kind === 'llm' ? /Qwen|Llama/i : /whisper/i;
+    const pat = kind === 'llm' ? /Qwen|Llama/i : /whisper|moonshine/i;
     await Promise.all(keys.filter(k => pat.test(k.url)).map(k => cache.delete(k)));
   } catch (e) { /* ignore */ }
 }
