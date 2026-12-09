@@ -1,7 +1,7 @@
 // UI core: navigation stack, sheets, toast, mic dock, feedback cards.
 import { S, save, logPractice, addMistakes } from './store.js';
 import { Ears, unlockAudio, setSlow } from './ears.js';
-import { Recorder, stt, speak, stopSpeaking, STT_MODELS } from './speech.js';
+import { Recorder, stt, speak, stopSpeaking, STT_MODELS, natural, NATURAL_MB } from './speech.js';
 import { checkGrammar, fluency, voiceActivity, coach } from './analysis.js';
 
 export const $ = (s, el = document) => el.querySelector(s);
@@ -213,6 +213,38 @@ export function speechSetup(onReady) {
       } catch (err) {
         s.locked = false; btn.disabled = false; btn.textContent = 'Try again';
         $('#sp-status', s.el).textContent = navigator.onLine ? 'Download failed: ' + err.message : 'You are offline. Connect once to download.';
+      }
+    },
+  });
+  return s;
+}
+
+export function voiceSetup(onReady) {
+  const s = sheet(`<h3>Give your partner a human voice</h3>
+    <p class="muted">A natural-sounding neural voice that runs on your iPhone — no account, no key, and it works offline. One-time download of about ${NATURAL_MB} MB (a woman's and a man's voice). Best on Wi-Fi.</p>
+    <div class="gap"></div>
+    <div class="card"><div class="row"><div class="badge">${I.speaker}</div><div class="grow"><div class="b">Natural voices</div><div class="small muted" id="vs-status">Ready to download</div></div></div>
+      <div class="gap"></div><div class="progress"><i id="vs-bar" style="width:0%"></i></div></div>
+    <div class="gap"></div><button class="btn" data-act="get">Download voices</button>
+    <div class="gap"></div><button class="btn ghost" data-act="close">Not now</button>`, {
+    get: async btn => {
+      btn.disabled = true; btn.textContent = 'Downloading…'; s.locked = true;
+      const seen = {};
+      try {
+        await natural.load(p => {
+          if (!p.total) return;
+          seen[p.voice] = p; let l = 0, t = 0; for (const k in seen) { l += seen[k].loaded; t += seen[k].total; }
+          const both = Object.keys(seen).length < 2 ? t * 2 : t;
+          $('#vs-bar', s.el).style.width = Math.min(100, (l / both) * 100) + '%';
+          $('#vs-status', s.el).textContent = mb(l) + ' of about ' + mb(both);
+        });
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        toast('Natural voice ready 🎉');
+        s.close();
+        if (onReady) onReady();
+      } catch (err) {
+        s.locked = false; btn.disabled = false; btn.textContent = 'Try again';
+        $('#vs-status', s.el).textContent = navigator.onLine ? 'Download failed: ' + err.message : 'You are offline. Connect once to download.';
       }
     },
   });
