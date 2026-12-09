@@ -87,7 +87,7 @@ export function mountHuman(host, P, opts = {}) {
     speech = { words, t0: performance.now(), boundary: null, question: /\?\s*$/.test(text) };
   };
   const onBoundary = e => {
-    if (!speech || !e.detail || e.detail.name === 'sentence') return;
+    if (!speech || !e.detail || e.detail.name === 'sentence' || e.detail.name === 'caption') return;
     let idx = speech.words.findIndex(w => w.i >= e.detail.i); if (idx < 0) idx = speech.words.length - 1;
     speech.boundary = { idx, t: performance.now() };
     if (idx % 3 === 0) emph = 1;
