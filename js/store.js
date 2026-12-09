@@ -4,7 +4,7 @@ const KEY = 'bolo.v1';
 const DEFAULTS = {
   onboarded: false,
   profile: { name: '', level: 'B2', goal: 10 },
-  settings: { voice: '', rate: 1, sttModel: 'onnx-community/whisper-base.en', llmModel: 'onnx-community/Qwen2.5-0.5B-Instruct', hindi: true, autoSpeak: true, handsFree: true, coachEach: false, accent: 'in', partner: 'any', pause: 4, livePause: 2.5, geminiKey: '', liveVariant: 0 },
+  settings: { voice: '', rate: 1, sttModel: 'onnx-community/moonshine-tiny-ONNX', llmModel: 'onnx-community/Qwen2.5-0.5B-Instruct', hindi: true, autoSpeak: true, handsFree: true, coachEach: false, accent: 'in', partner: 'any', pause: 4, livePause: 2.5, geminiKey: '', liveVariant: 0, replySpeed: 'natural', recLang: 'en-IN', ears: 'auto', sounds: true, captions: true, realistic: true },
   packs: { stt: '', llm: '' },
   days: {},        // 'YYYY-MM-DD' -> { sec, sessions, words, wpmSum, wpmN, pronSum, pronN }
   history: [],     // recent sessions: { t, kind, title, sec, score, wpm }
@@ -12,6 +12,7 @@ const DEFAULTS = {
   srs: {},         // word -> { box, due }
   done: {},        // scenario / item ids completed -> count
   saved: [],       // saved phrases
+  xp: 0, badges: {}, path: {}, freezes: 0, frozen: {}, quests: {},
 };
 
 function merge(base, extra) {
@@ -28,6 +29,8 @@ function read() {
 }
 
 export let S = read();
+// v2: the fast Moonshine speech pack replaces the slow Whisper default (users who chose a model keep it).
+if (!S.migr2) { if (/whisper-base/.test(S.settings.sttModel)) S.settings.sttModel = 'onnx-community/moonshine-tiny-ONNX'; S.migr2 = 1; }
 
 let timer = 0;
 export function save() {
