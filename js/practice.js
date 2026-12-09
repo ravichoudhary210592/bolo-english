@@ -5,6 +5,10 @@ import { speak } from './speech.js';
 import { $, $$, esc, I, push, pop, replace, sheet, toast, micDock, analyse, feedbackHTML, playBlob, scoreClass, scoreWord } from './ui.js';
 import { compare, words } from './analysis.js';
 import { planFlag } from './speak.js';
+import { addXP, track } from './game.js';
+import { finishPending } from './path.js';
+import { sfx, confetti } from './sfx.js';
+import { topBar, topBarHandlers } from './home.js';
 
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 export const ALLWORDS = [...VOCAB, ...PHRASES.map(p => ({ w: p.p, pos: p.type === 'idiom' ? 'idiom' : 'phrasal verb', meaning: p.meaning, hi: p.hi, example: p.example, tag: 'Phrases' }))];
@@ -19,7 +23,9 @@ export function practiceTab(page) {
     ['twist', I.twist, 'r', 'Tongue twisters', 'Warm up your mouth and speed.'],
     ['phrases', I.chat, 'g', 'Conversation phrases', 'Buy time, agree, disagree politely.'],
   ];
-  page.el.innerHTML = `<div class="scroll"><div class="big-title"><div><div class="sub">Short warm-ups for your voice and ear</div><h1>Practice</h1></div></div>
+  const due = srsDue(ALLWORDS, 10).length;
+  page.el.innerHTML = `<div class="scroll">${topBar()}<div class="big-title" style="margin-top:4px"><div><div class="sub">Short warm-ups for your voice and ear</div><h1>Practice</h1></div></div>
+    <button class="banner tap" data-act="words"><div class="badge">📚</div><div class="grow"><div class="t">Words ${due ? `· ${due} to review` : ''}</div><div class="d">${ALLWORDS.length} useful words and phrases with Hindi meanings.</div></div><span class="chev">${I.chev}</span></button>
     <button class="banner tap ${open ? 'w' : ''}" data-act="mistakes"><div class="badge ${open ? 'w' : 'g'}">${open ? I.alert : I.check}</div><div class="grow"><div class="t">${open ? open + ' mistake' + (open > 1 ? 's' : '') + ' to review' : 'My mistakes'}</div><div class="d">${open ? 'Slips the app caught in your own speech.' : 'Slips caught in your speech will collect here.'}</div></div><span class="chev">${I.chev}</span></button>
     <div class="grid">${tiles.map(([k, ic, c, t, d]) => `<button class="tile tap" data-act="${k}"><div class="badge ${c}">${ic}</div><div><div class="t">${t}</div><div class="d">${d}</div></div></button>`).join('')}</div></div>`;
   page.body = $('.scroll', page.el);
@@ -31,6 +37,9 @@ export function practiceTab(page) {
     twist: () => repeatDrill({ title: 'Tongue twisters', kind: 'Tongue twisters', items: shuffle(TWISTERS).slice(0, 6).map(t => ({ text: t.text, pre: 'Focus: ' + t.focus })) }),
     phrases: () => phrasesPage(),
     mistakes: () => mistakesPage(),
+    words: () => push(p => wordsTab(p, true)),
+    ...topBarHandlers,
+    me: () => document.querySelector('.tab[data-tab="me"]').click(),
   });
 }
 
@@ -84,6 +93,8 @@ export function repeatDrill({ title, kind, items, plan }) {
       last = { r, c };
       scores[i] = Math.max(scores[i] || 0, c.score);
       logPractice({ sec: r.duration, words: words(r.text).length, pron: c.score });
+      if (c.score >= 80 && !it._good) { it._good = true; track('shadowGood'); addXP(2, 'shadow'); sfx.good(); } else if (c.score < 60) sfx.miss();
+      if (c.score === 100) track('perfect');
       page.$('#d-target').innerHTML = spans(it.text, c.tokens);
       page.$('#d-res').innerHTML = `<div class="gap"></div><div class="card center"><div class="score" style="color:var(--${scoreClass(c.score) === 'g' ? 'good' : scoreClass(c.score) === 'w' ? 'warn' : 'bad'})">${c.score}<small>%</small></div>
         <div class="b" style="margin-top:4px">${scoreWord(c.score)}</div>
@@ -99,7 +110,7 @@ export function repeatDrill({ title, kind, items, plan }) {
       if (i < items.length) return show();
       const done = scores.filter(s => s !== undefined);
       const avg = done.length ? Math.round(done.reduce((a, b) => a + b, 0) / done.length) : null;
-      if (done.length) { logSession({ kind, title, sec: (Date.now() - t0) / 1000 * 0.5, score: avg }); if (plan) planFlag(plan); }
+      if (done.length) { logSession({ kind, title, sec: (Date.now() - t0) / 1000 * 0.5, score: avg }); if (plan) planFlag(plan); addXP(5, 'drill'); if (kind === 'Sound lab') { track('sound'); addXP(5, 'sound'); } finishPending(avg >= 90 ? 3 : avg >= 70 ? 2 : 1); if (avg >= 80) { sfx.success(); setTimeout(confetti, 200); } }
       replace(p => {
         p.set({ title: 'Done', backLabel: 'Done', body: `<div class="center" style="padding:40px 0 10px"><div style="font-size:56px">${avg === null ? '👋' : avg >= 80 ? '🎯' : '💪'}</div>
           <h1 style="font-size:26px;font-weight:800;margin-top:8px">${avg === null ? 'Skipped' : scoreWord(avg)}</h1>
@@ -126,7 +137,7 @@ function soundsList() {
     page.on({ open: b => soundLesson(SOUNDS.find(s => s.id === b.dataset.id)) });
   });
 }
-function soundLesson(s) {
+export function soundLesson(s) {
   const canQuiz = s.pairs.every(p => p.length === 2);
   push(page => {
     page.set({ title: s.title, body: `<div class="card" style="margin-top:8px"><div class="row" style="align-items:flex-start"><div class="badge g">${I.bulb}</div><div class="grow"><div class="sel">${esc(s.tip)}</div>${S.settings.hindi ? `<div class="hi sel" style="margin-top:6px">${esc(s.tipHi)}</div>` : ''}</div></div></div>
@@ -162,7 +173,7 @@ function earQuiz(s) {
         setTimeout(() => {
           i++;
           if (i < rounds.length) return show();
-          logPractice({ sec: 40 }); logSession({ kind: 'Ear test', title: s.title, sec: 40, score: Math.round((right / rounds.length) * 100) });
+          logPractice({ sec: 40 }); logSession({ kind: 'Ear test', title: s.title, sec: 40, score: Math.round((right / rounds.length) * 100) }); addXP(right, 'ear');
           page.$('#q-bar').style.width = '100%';
           page.$('#q-main').innerHTML = `<div class="center" style="padding:44px 0"><div style="font-size:56px">${right >= rounds.length - 1 ? '👂' : '💪'}</div><div class="score" style="margin-top:10px">${right}<small>/${rounds.length}</small></div><p class="muted" style="margin-top:8px">${right >= rounds.length - 1 ? 'Your ear has it. Now train your mouth.' : 'Listen to the pairs again and retry.'}</p><div class="gap"></div><button class="btn" data-act="back">Done</button></div>`;
         }, ok ? 650 : 1300);
@@ -198,7 +209,7 @@ function listenPage(l) {
         opts[q.answer].classList.add('right');
         if (!ok) b.classList.add('wrong'); else right++;
         if (++answered === l.questions.length) {
-          markDone(l.id); logPractice({ sec: 45 }); logSession({ kind: 'Listening', title: l.title, sec: 45, score: Math.round((right / answered) * 100) });
+          markDone(l.id); logPractice({ sec: 45 }); logSession({ kind: 'Listening', title: l.title, sec: 45, score: Math.round((right / answered) * 100) }); addXP(3 + right * 2, 'listening');
           page.$('#l-res').innerHTML = `<div class="gap"></div><div class="card center"><div class="score">${right}<small>/${answered}</small></div><p class="muted" style="margin-top:6px">${right === answered ? 'Perfect listening.' : 'Play it again and read the text to catch what you missed.'}</p></div>`;
           page.$('#l-res').scrollIntoView({ behavior: 'smooth' });
         }
@@ -218,7 +229,7 @@ function phrasesPage() {
 }
 
 /* ---------- My mistakes ---------- */
-function mistakesPage() {
+export function mistakesPage() {
   push(page => {
     const draw = () => {
       const open = S.mistakes.filter(m => !m.done), fixed = S.mistakes.filter(m => m.done);
@@ -242,11 +253,11 @@ function mistakesPage() {
 
 /* ---------- Words tab ---------- */
 let wseg = 'Work', wq = '';
-export function wordsTab(page) {
+export function wordsTab(page, pushed) {
   const st = srsStats(ALLWORDS);
   const due = srsDue(ALLWORDS, 10).length;
   const tags = ['Work', 'Opinions', 'Everyday', 'Feelings', 'Phrases'];
-  page.el.innerHTML = `<div class="scroll"><div class="big-title"><div><h1>Words</h1></div></div>
+  page.el.innerHTML = `${pushed ? `<header class="nav"><div class="side"><button class="back" data-act="back">${I.back}<span>Back</span></button></div><h2>Words</h2><div class="side r"></div></header>` : ''}<div class="scroll"><div class="big-title"><div><h1>Words</h1></div></div>
     <div class="hero"><div class="row"><div class="grow" style="position:relative;z-index:1"><div class="label">Today's review</div><div class="num">${due}</div><div style="opacity:.9">cards ready · ${st.mastered} mastered · ${st.learning} learning</div></div></div>
       <div class="gap"></div><button class="btn" data-act="review" style="background:#fff;color:#4B3FF0;position:relative;z-index:1">Start review</button></div>
     <div class="sec"><h3>Browse</h3><span class="muted small">${ALLWORDS.length} items</span></div>
@@ -262,7 +273,7 @@ export function wordsTab(page) {
   draw();
   $('#wq', page.el).addEventListener('input', e => { wq = e.target.value; draw(); });
   page.on({
-    tag: b => { wseg = b.dataset.t; wq = ''; wordsTab(page); },
+    tag: b => { wseg = b.dataset.t; wq = ''; wordsTab(page, pushed); },
     review: () => flashcards(),
     word: b => wordSheet(ALLWORDS.find(v => v.w === b.dataset.w)),
   });
@@ -277,8 +288,8 @@ function wordSheet(v) {
   });
 }
 
-export function flashcards() {
-  const queue = srsDue(ALLWORDS, 10);
+export function flashcards(pool, fresh) {
+  const queue = fresh ? [...srsDue(pool, 30).filter(v => !S.srs[v.w]), ...srsDue(pool, 30)].filter((v, i, a) => a.indexOf(v) === i).slice(0, 8) : srsDue(pool || ALLWORDS, 10);
   if (!queue.length) return toast('No cards due. Come back tomorrow.');
   push(page => {
     let i = 0, flipped = false, knew = 0;
@@ -305,7 +316,7 @@ export function flashcards() {
       i++;
       if (i < queue.length) return show();
       logPractice({ sec: queue.length * 8 }); logSession({ kind: 'Word review', title: queue.length + ' cards', sec: queue.length * 8, score: Math.round((knew / queue.length) * 100) });
-      planFlag('vo');
+      planFlag('vo'); track('cards', queue.length); addXP(queue.length + knew, 'words'); finishPending(knew >= queue.length - 1 ? 3 : knew >= queue.length / 2 ? 2 : 1); sfx.success();
       replace(p => p.set({ title: 'Done', backLabel: 'Done', body: `<div class="center" style="padding:44px 0"><div style="font-size:56px">📚</div><h1 style="font-size:26px;font-weight:800;margin-top:8px">Review complete</h1><div class="score" style="margin-top:14px">${knew}<small>/${queue.length}</small></div><p class="muted" style="margin-top:6px">known. The rest come back tomorrow.</p></div>`, footer: `<div class="footer"><button class="btn" data-act="back">Done</button></div>` }));
     };
     page.on({
