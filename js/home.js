@@ -1,8 +1,8 @@
 // Home, Me (progress and badges), Settings and the first-run welcome.
 import { S, save, saveNow, today, streak, lastDays, totals, resetAll, exportData, importData, srsDue, srsStats } from './store.js';
 import { UPGRADES, VOCAB, TOPICS } from './data/content.js';
-import { stt, speak, englishVoices, removePack, STT_MODELS } from './speech.js';
-import { $, esc, I, push, sheet, toast, confirmSheet, speechSetup, fmtMin, refreshRoot } from './ui.js';
+import { stt, speak, englishVoices, removePack, STT_MODELS, natural, NATURAL_MB } from './speech.js';
+import { $, esc, I, push, sheet, toast, confirmSheet, speechSetup, voiceSetup, fmtMin, refreshRoot } from './ui.js';
 import { coach, ACCENTS } from './avatar.js';
 import { mountFace, preloadFace } from './face.js';
 import { startCall } from './call.js';
@@ -56,6 +56,7 @@ export function homeTab(page) {
   const line = lines[dayIndex() % lines.length];
   page.el.innerHTML = `<div class="scroll home">
     ${topBar()}
+    ${!natural.installed && S.settings.voiceEngine !== 'phone' ? `<button class="banner tap" data-act="getvoice"><div class="badge">${I.speaker}</div><div class="grow"><div class="t">Give ${esc(P.name)} a human voice</div><div class="d">Natural neural voice on your iPhone · ${NATURAL_MB} MB once · works offline</div></div><span class="chev">${I.chev}</span></button>` : ''}
     ${isIOS && !standalone() && !S.installSeen ? `<button class="banner tap w" data-act="install"><div class="badge w">${I.home}</div><div class="grow"><div class="t">Add Bolo to your Home Screen</div><div class="d">It opens like an app, full screen.</div></div><span class="chev">${I.chev}</span></button>` : ''}
     <div class="hello-card">
       <div class="hc-person"></div>
@@ -93,13 +94,14 @@ export function homeTab(page) {
     ...topBarHandlers,
     me: () => document.querySelector('.tab[data-tab="me"]').click(),
     install: () => { S.installSeen = 1; save(); installSheet(); },
+    getvoice: () => voiceSetup(() => { refreshRoot(); speak(`Hi${S.profile.name ? ' ' + S.profile.name : ''}! This is my new voice. Much better, right?`, { gender: P.g, kv: P.kv }); }),
     call: () => startCall({ mode: 'chat' }),
     two: () => startCall({ mode: 'challenge', topic2: TOPICS[Math.floor(Math.random() * TOPICS.length)] }),
     sparks: () => startCall({ mode: 'sparks' }),
     scene: () => startCall({ scn: sod }),
     continue: () => startNode(nn),
-    word: () => { speak(word.w + '. ' + word.example, { gender: P.g }); if (!S.srs[word.w]) { S.srs[word.w] = { box: 0, due: 0 }; save(); toast('Added to your word review'); } },
-    tip: () => speak(tip.better, { gender: P.g }),
+    word: () => { speak(word.w + '. ' + word.example, { gender: P.g, kv: P.kv }); if (!S.srs[word.w]) { S.srs[word.w] = { box: 0, due: 0 }; save(); toast('Added to your word review'); } },
+    tip: () => speak(tip.better, { gender: P.g, kv: P.kv }),
   });
 }
 
@@ -165,7 +167,11 @@ function settingsPage() {
           ${broken ? `<div class="gap"></div><button class="btn soft sm" data-act="retry-ears" style="width:100%">Try instant listening again</button><p class="muted tiny" style="margin-top:6px">Instant listening was switched off because the iPhone did not respond (${esc(S.earsWhy || '')}).</p>` : ''}
           <p class="muted tiny" style="margin-top:10px">Instant uses your iPhone's own speech recognition (no account or key needed). If it is not available, the small on-phone pack is used and works offline.</p></div>
         <div class="sec"><h3>Voice</h3></div>
-        <div class="card"><label class="field" style="margin-top:0"><span>Partner voice</span><select id="s-voice"><option value="">Automatic (matches the partner)</option>${voices.map(v => `<option value="${esc(v.voiceURI)}" ${S.settings.voice === v.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></label>
+        <div class="card"><div class="tiny b muted" style="margin:0 4px 6px">VOICE ENGINE</div>${seg('voiceeng', S.settings.voiceEngine === 'phone' ? 'phone' : 'natural', [['natural', '🧑 Natural'], ['phone', '📱 iPhone voice']])}
+          <p class="muted tiny" style="margin:10px 4px 0">${natural.installed ? 'Natural voices are downloaded and work offline.' : `Natural voices are not downloaded yet (${NATURAL_MB} MB).`}</p>
+          <div class="gap"></div>${natural.installed ? `<button class="btn danger sm" data-act="rm-voice" style="width:100%">Remove natural voices</button>` : `<button class="btn sm" data-act="get-voice" style="width:100%">Download natural voices</button>`}</div>
+        <div class="gap"></div>
+        <div class="card"><label class="field" style="margin-top:0"><span>iPhone voice (used when “iPhone voice” is chosen)</span><select id="s-voice"><option value="">Automatic (matches the partner)</option>${voices.map(v => `<option value="${esc(v.voiceURI)}" ${S.settings.voice === v.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></label>
           <label class="field"><span>Speed · <b id="s-rate-l">${S.settings.rate.toFixed(2)}×</b></span><input id="s-rate" type="range" min="0.7" max="1.2" step="0.05" value="${S.settings.rate}"></label>
           <div class="gap"></div><button class="btn soft sm" data-act="test" style="width:100%">${I.speaker} Test voice</button>
           <p class="muted tiny" style="margin-top:10px">For voices that sound like real people, download “Enhanced” or “Premium” English voices — e.g. Rishi or Veena (India), Kate or Daniel (UK), Karen or Lee (Australia) — in iPhone Settings → Accessibility → Spoken Content → Voices → English. Bolo uses them automatically.</p></div>
@@ -184,7 +190,7 @@ function settingsPage() {
           <div class="btns"><button class="btn ghost sm" data-act="export">Back up</button><button class="btn ghost sm" data-act="import">Restore</button></div>
           <div class="gap"></div><button class="btn danger sm" data-act="reset" style="width:100%">Erase all progress</button></div>
         <div class="sec"><h3>Credits</h3></div>
-        <div class="card"><p class="muted small">3D people: sample avatars by <b>Avaturn</b> and <b>Avatar SDK (MetaPerson)</b>, distributed with the open-source <b>TalkingHead</b> project by Mika Suominen, for non-commercial use. 3D engine: <b>three.js</b> (MIT). On-phone speech: <b>Moonshine</b> by Useful Sensors (MIT) via <b>Transformers.js</b>. Word look-ups: Free Dictionary API and Wikipedia.</p></div>
+        <div class="card"><p class="muted small">3D people: sample avatars by <b>Avaturn</b> and <b>Avatar SDK (MetaPerson)</b>, distributed with the open-source <b>TalkingHead</b> project by Mika Suominen, for non-commercial use. 3D engine: <b>three.js</b> (MIT). On-phone speech: <b>Moonshine</b> by Useful Sensors (MIT) via <b>Transformers.js</b>. Natural voices: <b>Piper</b> (MIT) with the Hi-Fi Captain voices, via piper-tts-web. Word look-ups: Free Dictionary API and Wikipedia.</p></div>
         <p class="muted tiny center" style="margin-top:18px">Bolo English · version 2.0 · personal, non-commercial use</p>` });
       const bind = (id, fn) => page.$(id).addEventListener('change', e => { fn(e.target.value); save(); });
       bind('#s-name', v => { S.profile.name = v.trim(); });
@@ -201,9 +207,12 @@ function settingsPage() {
       acc: b => { S.settings.accent = b.dataset.v; save(); draw(); },
       gender: b => { S.settings.partner = b.dataset.v; save(); draw(); },
       speed: b => { S.settings.replySpeed = b.dataset.v; save(); draw(); },
+      voiceeng: b => { S.settings.voiceEngine = b.dataset.v; save(); draw(); if (b.dataset.v === 'natural' && !natural.installed) voiceSetup(draw); },
+      'get-voice': () => voiceSetup(draw),
+      'rm-voice': async () => { if (await confirmSheet('Remove natural voices?', 'Frees about ' + NATURAL_MB + ' MB. Your partner will use the iPhone voice until you download them again.', 'Remove', true)) { await natural.remove(); draw(); } },
       ears: b => { S.settings.ears = b.dataset.v; save(); draw(); },
       'retry-ears': () => { S.earsBroken = {}; save(); draw(); toast('Instant listening will be tried again'); },
-      test: () => { const P = coach(); speak(`Hi, it's ${P.name}. So, what shall we talk about today?`, { gender: P.g }); },
+      test: () => { const P = coach(); speak(`Hi, it's ${P.name}. So, what shall we talk about today?`, { gender: P.g, kv: P.kv }); },
       'get-stt': () => speechSetup(draw),
       'rm-stt': async () => { if (await confirmSheet('Remove speech pack?', 'Instant listening still works when available. Offline, you would need to download it again.', 'Remove', true)) { await removePack('stt'); draw(); } },
       export: async () => {
@@ -240,7 +249,7 @@ export function onboarding(done) {
   const handlers = {};
   el._page = { handlers };
   let person = null, ears = null, P = coach(), level = 'B2', goal = 10;
-  const talk = async text => { if (person) person.set('speaking'); await speak(text, { gender: P.g }); if (person) person.set('idle'); };
+  const talk = async text => { if (person) person.set('speaking'); await speak(text, { gender: P.g, kv: P.kv }); if (person) person.set('idle'); };
   const stage = (html, big) => {
     if (person) person.destroy(); if (ears) ears.stop();
     el.innerHTML = `<div class="onb"><div class="onb-person ${big ? 'big' : ''}"></div>${html}</div>`;
