@@ -246,3 +246,31 @@ export function coach(text, fl, issues) {
   if (!issues.length && !tips.length) tips.push('Clear and natural. Now try adding one new phrase from the list.');
   return tips;
 }
+
+// Session scores 0-100 (grammar, vocabulary, fluency, pronunciation) and an estimated IELTS speaking band.
+const COMMON = new Set('the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were am been has had did said very really much many lot got'.split(' '));
+export function sessionScores(answers, extra = {}) {
+  const text = answers.map(a => a.text).join(' ');
+  const w = words(text), n = w.length || 1;
+  const mistakes = answers.reduce((s, a) => s + (a.fb ? a.fb.mistakes.length : (a.issues || []).length), 0);
+  const grammar = Math.round(Math.max(30, Math.min(98, 100 - (mistakes * 100 / n) * 6)));
+  const uniq = new Set(w).size, cttr = uniq / Math.sqrt(2 * n);
+  const rare = w.filter(x => x.length >= 7 && !COMMON.has(x)).length / n;
+  const vocabulary = Math.round(Math.max(30, Math.min(98, 42 + (cttr - 3) * 14 + rare * 160)));
+  const timed = answers.filter(a => a.fl && a.fl.words >= 6);
+  const fluency = timed.length ? Math.round(timed.reduce((s, a) => s + a.fl.score, 0) / timed.length) : null;
+  const pronunciation = extra.pron || null;
+  const vals = [grammar, vocabulary, fluency, pronunciation].filter(v => v !== null);
+  const avg = vals.reduce((s, v) => s + v, 0) / vals.length;
+  const band = Math.max(4, Math.min(9, Math.round((2.5 + avg * 0.065) * 2) / 2));
+  const say = (v, hi, mid, lo) => v === null ? '' : v >= 80 ? hi : v >= 60 ? mid : lo;
+  return {
+    band, mistakes,
+    items: [
+      { k: 'Grammar', v: grammar, note: say(grammar, mistakes ? `Very accurate — just ${mistakes} small fix${mistakes > 1 ? 'es' : ''} to review.` : 'Very accurate. Nothing to fix!', 'Mostly correct. Review the fixes below.', 'Several slips. Practise the better versions below.') },
+      { k: 'Vocabulary', v: vocabulary, note: say(vocabulary, 'Rich and varied word choice.', 'Good range. Try one or two new words next time.', 'Quite basic words. Borrow phrases from the better versions.') },
+      { k: 'Fluency', v: fluency, note: fluency === null ? 'Give longer answers to get a fluency score.' : say(fluency, 'Smooth, steady pace.', 'Some pauses or fillers — keep going in chunks.', 'Lots of stops. Use “let me think…” instead of silence.') },
+      { k: 'Pronunciation', v: pronunciation, note: pronunciation === null ? 'Do a “Repeat after me” drill to get this score.' : say(pronunciation, 'Clear and easy to understand.', 'Mostly clear. Practise the sounds in Sound lab.', 'Some words were hard to catch. Try Sound lab.') },
+    ],
+  };
+}
