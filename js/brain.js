@@ -285,6 +285,8 @@ export function makeBrain(o) {
     if (state.mode === 'rhyme' && state.rhyme) { const nx = state.rhyme.lines[state.rhymeLine + 1]; if (nx) out.push(nx); }
     return out;
   }
-  return { opening, reply, hint, issues, upcoming, get last() { return state.last; }, get mode() { return state.mode; }, get line() { return state.rhyme ? state.rhyme.lines[state.rhymeLine] : ''; } };
+  async function intent(text) { const sp = await intents(text); return sp ? remember(sp) : null; }
+  function setLast(t) { state.last = lastQuestion(t); }
+  return { opening, reply, hint, issues, upcoming, intent, setLast, get last() { return state.last; }, get mode() { return state.mode; }, get line() { return state.rhyme ? state.rhyme.lines[state.rhymeLine] : ''; } };
 }
 export { RHYMES, STORIES, SPARKS };
