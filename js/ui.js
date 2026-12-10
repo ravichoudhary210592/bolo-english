@@ -1,7 +1,7 @@
 // UI core: navigation stack, sheets, toast, mic dock, feedback cards.
 import { S, save, logPractice, addMistakes } from './store.js';
 import { Ears, unlockAudio, setSlow } from './ears.js';
-import { Recorder, stt, speak, stopSpeaking, STT_MODELS, natural, NATURAL_MB } from './speech.js';
+import { Recorder, stt, speak, stopSpeaking, STT_MODELS, natural, piper, NATURAL_MB } from './speech.js';
 import { checkGrammar, fluency, voiceActivity, coach } from './analysis.js';
 
 export const $ = (s, el = document) => el.querySelector(s);
@@ -231,7 +231,7 @@ export function voiceSetup(onReady) {
       btn.disabled = true; btn.textContent = 'Downloading…'; s.locked = true;
       const seen = {};
       try {
-        await natural.load(p => {
+        await piper.load(p => {
           if (!p.total) return;
           seen[p.voice] = p; let l = 0, t = 0; for (const k in seen) { l += seen[k].loaded; t += seen[k].total; }
           const both = Object.keys(seen).length < 2 ? t * 2 : t;
