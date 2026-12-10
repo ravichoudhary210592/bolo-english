@@ -2,7 +2,8 @@
 import { S, save, saveNow, today, streak, lastDays, totals, resetAll, exportData, importData, srsDue, srsStats } from './store.js';
 import { UPGRADES, VOCAB, TOPICS } from './data/content.js';
 import { stt, speak, englishVoices, removePack, STT_MODELS, natural, NATURAL_MB } from './speech.js';
-import { $, esc, I, push, sheet, toast, confirmSheet, speechSetup, voiceSetup, fmtMin, refreshRoot } from './ui.js';
+import { $, esc, I, push, sheet, toast, confirmSheet, speechSetup, voiceSetup, aiSetup, fmtMin, refreshRoot } from './ui.js';
+import { ai, AI_MB } from './ai.js';
 import { openVoiceLab } from './voicelab.js';
 import { coach, ACCENTS } from './avatar.js';
 import { mountFace, preloadFace } from './face.js';
@@ -57,6 +58,8 @@ export function homeTab(page) {
   const line = lines[dayIndex() % lines.length];
   page.el.innerHTML = `<div class="scroll home">
     ${topBar()}
+    ${S.aiCrashed && S.settings.aiBrain === false ? `<button class="banner tap w" data-act="aicrash"><div class="badge w">${I.alert}</div><div class="grow"><div class="t">The AI partner was switched off</div><div class="d">iPhone closed Bolo while loading it (not enough memory). Tap for what to try.</div></div><span class="chev">${I.chev}</span></button>` : ''}
+    ${!ai.installed && navigator.gpu && !S.aiDismissed ? `<button class="banner tap ai-banner" data-act="getai"><div class="badge">${I.spark}</div><div class="grow"><div class="t">Let ${esc(P.name)} really understand you</div><div class="d">On-phone AI partner, like Stimuler · ${AI_MB} MB once · private</div></div><span class="chev">${I.chev}</span></button>` : ''}
     ${!S.voiceLabSeen ? `<button class="banner tap" data-act="voicelab"><div class="badge">${I.speaker}</div><div class="grow"><div class="t">Find ${esc(P.name)}'s most human voice</div><div class="d">Hear the options side by side and pick one</div></div><span class="chev">${I.chev}</span></button>` : ''}
     ${isIOS && !standalone() && !S.installSeen ? `<button class="banner tap w" data-act="install"><div class="badge w">${I.home}</div><div class="grow"><div class="t">Add Bolo to your Home Screen</div><div class="d">It opens like an app, full screen.</div></div><span class="chev">${I.chev}</span></button>` : ''}
     <div class="hello-card">
@@ -70,7 +73,7 @@ export function homeTab(page) {
     <div class="quick-row">
       <button class="qr tap" data-act="two"><span>⏱️</span><b>2-minute</b><small>challenge</small></button>
       <button class="qr tap" data-act="sparks"><span>⚡</span><b>Quick-fire</b><small>5 fun questions</small></button>
-      <button class="qr tap" data-act="scene"><span>${sod.emoji}</span><b>Role-play</b><small>${esc(sod.title)}</small></button>
+      <button class="qr tap" data-act="test"><span>🎯</span><b>Speaking test</b><small>1 min · your band</small></button>
     </div>
     ${nn ? `<button class="path-card tap" data-act="continue" style="--uc:${u.color}">
       <div class="pc-top"><span class="tiny b">UNIT ${u.id.slice(1)} · ${esc(u.title.toUpperCase())}</span><span class="tiny">${ps.done}/${ps.total}</span></div>
@@ -96,11 +99,14 @@ export function homeTab(page) {
     me: () => document.querySelector('.tab[data-tab="me"]').click(),
     install: () => { S.installSeen = 1; save(); installSheet(); },
     voicelab: () => openVoiceLab(() => {}),
+    getai: () => aiSetup(() => refreshRoot()),
+    aicrash: () => sheet(`<h3>Free up memory for the AI partner</h3><ol class="steps"><li>Close other apps, especially games and the camera.</li><li>In Bolo Settings, turn off <b>Realistic 3D partner</b> (the drawn partner uses far less memory).</li><li>In Voice lab, use an iPhone voice instead of the Studio voice.</li><li>Then switch the <b>AI partner</b> back on in Settings.</li></ol><div class="gap"></div><button class="btn" data-act="close">OK</button>`).onClose = () => { S.aiCrashed = 0; save(); refreshRoot(); },
     getvoice: () => voiceSetup(() => { refreshRoot(); speak(`Hi${S.profile.name ? ' ' + S.profile.name : ''}! This is my new voice. Much better, right?`, { gender: P.g, kv: P.kv }); }),
     call: () => startCall({ mode: 'chat' }),
     two: () => startCall({ mode: 'challenge', topic2: TOPICS[Math.floor(Math.random() * TOPICS.length)] }),
     sparks: () => startCall({ mode: 'sparks' }),
     scene: () => startCall({ scn: sod }),
+    test: () => { const pool = TOPICS.filter(t => /About you|Describe|Opinions/.test(t.category)); startCall({ mode: 'challenge', test: true, seconds: 60, title: 'Speaking test', topic2: pool[Math.floor(Math.random() * pool.length)] || TOPICS[0] }); },
     continue: () => startNode(nn),
     word: () => { speak(word.w + '. ' + word.example, { gender: P.g, kv: P.kv }); if (!S.srs[word.w]) { S.srs[word.w] = { box: 0, due: 0 }; save(); toast('Added to your word review'); } },
     tip: () => speak(tip.better, { gender: P.g, kv: P.kv }),
@@ -161,6 +167,11 @@ function settingsPage() {
         <div class="sec"><h3>Your partner</h3></div>
         <div class="card"><div class="tiny b muted" style="margin:0 4px 6px">ACCENT</div>${seg('acc', S.settings.accent, Object.entries(ACCENTS).map(([k, a]) => [k, a.label]))}
           <div class="tiny b muted" style="margin:12px 4px 6px">WHO</div>${seg('gender', S.settings.partner || 'any', [['any', 'Either'], ['f', 'Woman'], ['m', 'Man']])}</div>
+        <div class="sec"><h3>AI partner</h3></div>
+        <div class="card"><div class="row"><div class="badge ${ai.installed ? 'g' : ''}">${I.spark}</div><div class="grow"><div class="b">Understands and corrects you</div><div class="small muted">${!navigator.gpu ? 'Needs iOS 26 or later (graphics chip)' : ai.installed ? (S.settings.aiBrain === false ? 'Downloaded · switched off' : 'On · runs on your iPhone, offline') : `Not downloaded · ${AI_MB} MB`}</div></div>
+          ${ai.installed ? `<button class="switch ${S.settings.aiBrain !== false ? 'on' : ''}" data-act="toggle" data-k="aiBrain" role="switch"></button>` : navigator.gpu ? `<button class="btn sm" data-act="get-ai">Get</button>` : ''}</div>
+          ${ai.installed ? `<div class="gap"></div><button class="link small" data-act="rm-ai">Remove (frees ${AI_MB} MB)</button>` : ''}
+          <p class="muted tiny" style="margin-top:8px">Off or not downloaded: your partner uses quick built-in replies instead.</p></div>
         <div class="sec"><h3>Conversation speed</h3></div>
         <div class="card"><div class="tiny b muted" style="margin:0 4px 6px">REPLY AFTER I STOP TALKING</div>${seg('speed', S.settings.replySpeed || 'natural', [['quick', 'Quick'], ['natural', 'Natural'], ['relaxed', 'Relaxed']])}
           <p class="muted tiny" style="margin-top:10px">Quick ≈ ⅔ second, Natural ≈ 1 second, Relaxed ≈ 1½ seconds. It always waits longer if you stop on “and”, “because”, “um”…</p>
@@ -190,7 +201,7 @@ function settingsPage() {
           <div class="btns"><button class="btn ghost sm" data-act="export">Back up</button><button class="btn ghost sm" data-act="import">Restore</button></div>
           <div class="gap"></div><button class="btn danger sm" data-act="reset" style="width:100%">Erase all progress</button></div>
         <div class="sec"><h3>Credits</h3></div>
-        <div class="card"><p class="muted small">3D people: sample avatars by <b>Avaturn</b> and <b>Avatar SDK (MetaPerson)</b>, distributed with the open-source <b>TalkingHead</b> project by Mika Suominen, for non-commercial use. 3D engine: <b>three.js</b> (MIT). On-phone speech: <b>Moonshine</b> by Useful Sensors (MIT) via <b>Transformers.js</b>. Natural voices: <b>Piper</b> (MIT) with the Hi-Fi Captain voices, via piper-tts-web. Word look-ups: Free Dictionary API and Wikipedia.</p></div>
+        <div class="card"><p class="muted small">3D people: sample avatars by <b>Avaturn</b> and <b>Avatar SDK (MetaPerson)</b>, distributed with the open-source <b>TalkingHead</b> project by Mika Suominen, for non-commercial use. 3D engine: <b>three.js</b> (MIT). On-phone speech: <b>Moonshine</b> by Useful Sensors (MIT) via <b>Transformers.js</b>. Natural voices: <b>Piper</b> (MIT) with the Hi-Fi Captain voices, via piper-tts-web. AI partner: <b>Gemma 3 1B</b> by Google (Gemma terms of use). Word look-ups: Free Dictionary API and Wikipedia.</p></div>
         <p class="muted tiny center" style="margin-top:18px">Bolo English · version 2.0 · personal, non-commercial use</p>` });
       const bind = (id, fn) => page.$(id).addEventListener('change', e => { fn(e.target.value); save(); });
       bind('#s-name', v => { S.profile.name = v.trim(); });
@@ -208,6 +219,8 @@ function settingsPage() {
       gender: b => { S.settings.partner = b.dataset.v; save(); draw(); },
       speed: b => { S.settings.replySpeed = b.dataset.v; save(); draw(); },
       voicelab: () => openVoiceLab(draw),
+      'get-ai': () => aiSetup(draw),
+      'rm-ai': async () => { if (await confirmSheet('Remove the AI partner?', 'Frees about ' + AI_MB + ' MB. Your partner goes back to quick built-in replies.', 'Remove', true)) { await ai.remove(); draw(); } },
       voiceeng: b => { S.settings.voiceEngine = b.dataset.v; save(); draw(); if (b.dataset.v === 'natural' && !natural.installed) voiceSetup(draw); },
       'get-voice': () => voiceSetup(draw),
       'rm-voice': async () => { if (await confirmSheet('Remove natural voices?', 'Frees about ' + NATURAL_MB + ' MB. Your partner will use the iPhone voice until you download them again.', 'Remove', true)) { await natural.remove(); draw(); } },
