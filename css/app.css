@@ -453,3 +453,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .human-canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; animation: fadeIn .5s ease both; }
 .human-load { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: rgba(255,255,255,.9); font-size: 14px; font-weight: 600; text-shadow: 0 1px 6px rgba(0,0,0,.4); }
 .human-load .spin { border-color: rgba(255,255,255,.3); border-top-color: #fff; }
+
+/* Voice lab */
+.vl p.small { line-height: 1.4; }
+.vl-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.vl-play { display: inline-flex; align-items: center; gap: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 700; border-radius: 12px; padding: 9px 12px; min-height: 40px; }
+.vl-play svg { width: 16px; height: 16px; } .vl-play .spin { width: 16px; height: 16px; border-width: 2px; }
+.vl-play[disabled] { opacity: .5; }
+.vl-voice .vl-play { padding: 9px 10px; margin-right: 8px; }
+.vl-time { font-size: 12.5px; font-weight: 700; color: var(--muted); } .vl-time.g { color: var(--good); } .vl-time.w { color: var(--warn); }
+.vl-on { display: inline-flex; align-items: center; gap: 4px; color: var(--good); font-weight: 700; font-size: 14px; } .vl-on svg { width: 16px; height: 16px; }
+.lvl.q-g { background: var(--good-soft); color: var(--good); } .lvl.q-w { background: var(--warn-soft); color: var(--warn); }
+.warnbox { border: 1.5px solid var(--warn); }
