@@ -18,12 +18,7 @@ export function startCall(opts) {
   unlockAudio(); sfx.unlock();
   try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ }
   if (!appleAvailable() && !stt.installed) return speechSetup(() => push(p => callScreen(p, opts)));
-  if (!natural.installed && S.settings.voiceEngine !== 'phone' && !S.settings.voiceAsked && navigator.onLine) {
-    S.settings.voiceAsked = 1; save();
-    const sh = voiceSetup(() => push(p => callScreen(p, opts)));
-    const orig = sh.onClose; sh.onClose = () => { if (orig) orig(); if (!natural.installed) push(p => callScreen(p, opts)); };
-    return;
-  }
+
   push(p => callScreen(p, opts));
 }
 
