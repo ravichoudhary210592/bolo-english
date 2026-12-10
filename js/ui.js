@@ -251,6 +251,35 @@ export function voiceSetup(onReady) {
   return s;
 }
 
+export async function aiSetup(onReady) {
+  const { ai, AI_MB } = await import('./ai.js');
+  if (!navigator.gpu) { sheet(`<h3>AI partner</h3><p class="muted">The AI partner runs on the iPhone's graphics chip, which this iPhone or iOS version doesn't give to web apps (needs iOS 26 or later). Your partner will keep using the quick built-in replies.</p><div class="gap"></div><button class="btn" data-act="close">OK</button>`); return; }
+  const s = sheet(`<h3>Make your partner really understand you</h3>
+    <p class="muted">Download a small AI model (Google's Gemma 3, about ${AI_MB} MB) that runs on your iPhone. Your partner then understands what you say, replies to it like a person, and shows you a better way to say each answer — like Stimuler, but private and offline. No account, no key.</p>
+    <div class="gap"></div>
+    <div class="card"><div class="row"><div class="badge">${I.spark}</div><div class="grow"><div class="b">AI partner</div><div class="small muted" id="ai-status">Best on Wi-Fi. Keep Bolo open while it downloads.</div></div></div>
+      <div class="gap"></div><div class="progress"><i id="ai-bar" style="width:0%"></i></div></div>
+    <div class="gap"></div><button class="btn" data-act="get">Download AI partner</button>
+    <div class="gap"></div><button class="btn ghost" data-act="close">Not now</button>`, {
+    get: async btn => {
+      btn.disabled = true; btn.textContent = 'Downloading…'; s.locked = true;
+      try {
+        S.settings.aiBrain = true;
+        await ai.load(p => {
+          if (!p.total) return;
+          $('#ai-bar', s.el).style.width = Math.min(100, (p.loaded / p.total) * 100) + '%';
+          $('#ai-status', s.el).textContent = p.loaded >= p.total ? 'Setting up on the graphics chip…' : mb(p.loaded) + ' of ' + mb(p.total);
+        });
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        toast('AI partner ready 🎉'); s.close(); if (onReady) onReady();
+      } catch (err) {
+        s.locked = false; btn.disabled = false; btn.textContent = 'Try again';
+        $('#ai-status', s.el).textContent = /no-webgpu/.test(err.message) ? 'The graphics chip is not available to web apps on this iPhone.' : navigator.onLine ? 'Could not set up: ' + err.message : 'You are offline. Connect once to download.';
+      }
+    },
+  });
+}
+
 export function typeSheet(title, onText) {
   const s = sheet(`<h3>${esc(title || 'Type your answer')}</h3><label class="field"><textarea id="ty" placeholder="Type in English…" autocapitalize="sentences"></textarea></label>
     <div class="gap"></div><button class="btn" data-act="send">Done</button>`, {
