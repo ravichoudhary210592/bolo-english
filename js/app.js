@@ -33,6 +33,7 @@ function start() {
   // The on-phone pack is only needed when instant listening is not available; warm it in that case.
   if (!appleAvailable()) setTimeout(() => stt.warm(), 1200);
   setTimeout(() => natural.warm(), 600);
+  setTimeout(() => import('./ai.js').then(m => m.ai.warm()).catch(() => {}), 1500);
 }
 if (S.onboarded) start(); else onboarding(start);
 
