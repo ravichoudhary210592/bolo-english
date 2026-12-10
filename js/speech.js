@@ -214,6 +214,21 @@ function speakPhone(text, opts = {}) {
     try { speechSynthesis.speak(u); } catch (e) { finish(false); }
   });
 }
+// Speak a reply sentence by sentence while it is still being written (AI partner).
+// push(sentence, meta) queues a sentence; opts.onSentence(meta) fires as each one starts.
+export function speakStream(opts = {}) {
+  stopSpeaking();
+  let chain = Promise.resolve(true), cancelled = false;
+  return {
+    push(s, meta) {
+      if (cancelled || !s) return;
+      prefetch([s], opts);
+      chain = chain.then(() => { if (cancelled) return false; if (opts.onSentence) opts.onSentence(meta); return speak(s, opts); });
+    },
+    done() { return chain; },
+    cancel() { cancelled = true; stopSpeaking(); },
+  };
+}
 // How human an iPhone voice is, from its identifier.
 export function voiceQuality(v) { const s = (v.voiceURI + ' ' + v.name).toLowerCase(); return s.includes('premium') ? 'premium' : s.includes('enhanced') ? 'enhanced' : 'compact'; }
 
