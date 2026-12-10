@@ -49,83 +49,106 @@ export async function audioCtx() {
   return sharedCtx;
 }
 
-/* ---------- Natural voice (Piper neural voices, on the phone) ---------- */
+/* ---------- Neural voices on the phone: Piper (processor) and Kokoro (graphics chip) ---------- */
 export const VOICES = { f: 'en_US-hfc_female-medium', m: 'en_US-hfc_male-medium' };
 export const NATURAL_MB = 120;
-const ttsWorkerURL = new URL('./tts-worker.js', import.meta.url);
-let ttsWorker = null, ttsSeq = 0;
-const ttsPending = new Map();
-function ttsEnsure() {
-  if (ttsWorker) return ttsWorker;
-  ttsWorker = new Worker(ttsWorkerURL, { type: 'module' });
-  ttsWorker.onmessage = e => {
-    const d = e.data;
-    if (d.type === 'progress') { if (natural.onProgress) natural.onProgress(d); return; }
-    const p = ttsPending.get(d.id); if (!p) return;
-    ttsPending.delete(d.id);
-    if (d.type === 'error') p.reject(new Error(d.message)); else p.resolve(d);
+export const KOKORO_MB = 310;
+export const hasWebGPU = () => !!(navigator.gpu);
+
+function makeEngine(name, file, packValue, loadMsg) {
+  const url = new URL(file, import.meta.url);
+  const eng = { name, worker: null, seq: 0, pending: new Map(), loaded: false, loading: null, onProgress: null };
+  eng.ensure = () => {
+    if (eng.worker) return eng.worker;
+    eng.worker = new Worker(url, { type: 'module' });
+    eng.worker.onmessage = e => {
+      const d = e.data;
+      if (d.type === 'progress') { if (eng.onProgress) eng.onProgress(d); return; }
+      const p = eng.pending.get(d.id); if (!p) return;
+      eng.pending.delete(d.id);
+      if (d.type === 'error') p.reject(new Error(d.message)); else p.resolve(d);
+    };
+    eng.worker.onerror = e => { const err = new Error(e.message || 'Voice engine stopped'); eng.pending.forEach(p => p.reject(err)); eng.pending.clear(); eng.worker = null; eng.loaded = false; for (const k of [...gens.keys()]) if (k.startsWith(name + '|')) gens.delete(k); };
+    return eng.worker;
   };
-  ttsWorker.onerror = e => { const err = new Error(e.message || 'Voice engine stopped'); ttsPending.forEach(p => p.reject(err)); ttsPending.clear(); ttsWorker = null; natural.loaded = false; gens.clear(); };
-  return ttsWorker;
+  eng.call = msg => { const w = eng.ensure(); const id = ++eng.seq; return new Promise((resolve, reject) => { eng.pending.set(id, { resolve, reject }); w.postMessage({ ...msg, id }); }); };
+  Object.defineProperty(eng, 'installed', { get: () => S.packs[name] === packValue });
+  eng.load = onProgress => {
+    if (eng.loaded) return Promise.resolve(true);
+    if (onProgress) eng.onProgress = onProgress;
+    if (eng.loading) return eng.loading;
+    eng.loading = eng.call(loadMsg()).then(() => { eng.loaded = true; S.packs[name] = packValue; save(); return true; }).finally(() => { eng.loading = null; });
+    return eng.loading;
+  };
+  eng.warm = () => { if (eng.installed && !eng.loaded && !eng.loading) eng.load().catch(() => {}); };
+  eng.remove = async () => {
+    try { await eng.call({ type: 'remove' }); } catch (e) { /* ignore */ }
+    if (eng.worker) { eng.worker.terminate(); eng.worker = null; }
+    S.packs[name] = ''; eng.loaded = false; save();
+    if (name === 'kokoro') try { const c = await caches.open('transformers-cache'); for (const k of await c.keys()) if (/Kokoro/i.test(k.url)) await c.delete(k); } catch (e) { /* ignore */ }
+  };
+  return eng;
 }
-function ttsCall(msg, transfer) {
-  const w = ttsEnsure(); const id = ++ttsSeq;
-  return new Promise((resolve, reject) => { ttsPending.set(id, { resolve, reject }); w.postMessage({ ...msg, id }, transfer || []); });
-}
+// Piper keeps its own pack name ('tts') so voices downloaded in 2.1 are still recognised.
+export const piper = makeEngine('tts', './tts-worker.js', 'piper-hfc', () => ({ type: 'load', voices: [VOICES.f, VOICES.m] }));
+export const kokoro = makeEngine('kokoro', './kokoro-worker.js', 'kokoro-webgpu', () => ({ type: 'load' }));
+const engineFor = setting => (setting === 'kokoro' ? kokoro : setting === 'phone' ? null : piper);
+
+// The voice engine in use (Settings → Voice). Same controls as before, so other screens need not care which.
 export const natural = {
-  loaded: false, loading: null, onProgress: null,
-  get installed() { return S.packs.tts === 'piper-hfc'; },
-  get active() { return S.settings.voiceEngine !== 'phone' && this.installed; },
-  load(onProgress) {
-    if (this.loaded) return Promise.resolve(true);
-    if (onProgress) this.onProgress = onProgress;
-    if (this.loading) return this.loading;
-    this.loading = ttsCall({ type: 'load', voices: [VOICES.f, VOICES.m] }).then(() => { this.loaded = true; S.packs.tts = 'piper-hfc'; save(); return true; }).finally(() => { this.loading = null; });
-    return this.loading;
-  },
-  warm() { if (this.installed && !this.loaded && !this.loading) this.load().catch(() => {}); },
-  async remove() { try { await ttsCall({ type: 'remove' }); } catch (e) { /* ignore */ } S.packs.tts = ''; this.loaded = false; gens.clear(); save(); },
+  get engine() { return engineFor(S.settings.voiceEngine); },
+  get installed() { const e = this.engine; return !!e && e.installed; },
+  get active() { return this.installed; },
+  get loaded() { const e = this.engine; return !!e && e.loaded; },
+  set onProgress(f) { piper.onProgress = f; },
+  load(onProgress) { return (this.engine || piper).load(onProgress); },
+  warm() { const e = this.engine; if (e) e.warm(); },
+  remove() { return (this.engine || piper).remove(); },
 };
+
 // Made sentences, kept so a line said again (or prepared in advance) plays at once.
 const gens = new Map();
-function synth(text, voice, prio) {
-  const key = voice + '|' + text;
+function synth(eng, text, voice, prio) {
+  const key = eng.name + '|' + voice + '|' + text;
   const have = gens.get(key);
-  if (have) { if (!prio && have.prio && !have.done) { have.prio = 0; ttsEnsure().postMessage({ type: 'gen', text, voice, prio: 0, id: -1 }); } return have.p; }
+  if (have) { if (!prio && have.prio && !have.done) { have.prio = 0; eng.ensure().postMessage({ type: 'gen', text, voice, prio: 0, id: -1 }); } return have.p; }
   const entry = { prio };
-  entry.p = ttsCall({ type: 'gen', text, voice, prio }).then(r => { entry.done = true; return r; }, err => { gens.delete(key); throw err; });
+  entry.p = eng.call({ type: 'gen', text, voice, prio }).then(r => { entry.done = true; return r; }, err => { gens.delete(key); throw err; });
   gens.set(key, entry);
-  if (gens.size > 160) gens.delete(gens.keys().next().value);
+  if (gens.size > 200) gens.delete(gens.keys().next().value);
   return entry.p;
 }
 const split = text => {
   const parts = (text.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g) || [text]).map(s => s.trim()).filter(Boolean);
   return parts.flatMap(s => s.length > 150 ? s.split(/(?<=[—;:])\s+/) : [s]);
 };
-const voiceOf = opts => (opts.gender === 'm' ? VOICES.m : VOICES.f);
+const voiceOf = (eng, opts) => eng === kokoro ? (opts.kv || (opts.gender === 'm' ? 'am_michael' : 'af_heart')) : (opts.gender === 'm' ? VOICES.m : VOICES.f);
 // Prepare lines that will probably be said next (while the learner is talking).
 export function prefetch(texts, opts = {}) {
-  if (!natural.active || !natural.loaded) return;
-  const voice = voiceOf(opts);
-  for (const t of texts) if (t) for (const p of split(t)) synth(p, voice, 1).catch(() => {});
+  const eng = natural.engine;
+  if (!eng || !eng.loaded) return;
+  const voice = voiceOf(eng, opts);
+  for (const t of texts) if (t) for (const p of split(t)) synth(eng, p, voice, 1).catch(() => {});
 }
-export function dropPrefetch() { if (ttsWorker) ttsWorker.postMessage({ type: 'drop' }); }
+export function dropPrefetch() { for (const e of [piper, kokoro]) if (e.worker) e.worker.postMessage({ type: 'drop' }); }
 const wordMsEst = w => 90 + w.replace(/[^a-z]/gi, '').length * 62;
 function estimate(text) { let t = 0; const re = /[A-Za-z'’]+|[,.!?;:—-]/g; let m; while ((m = re.exec(text))) { const tok = m[0]; if (/^[,;:—-]$/.test(tok)) t += 170; else if (/^[.!?]$/.test(tok)) t += 300; else t += wordMsEst(tok); } return Math.max(200, t); }
 const liveSources = new Set();
 function stopNatural() { liveSources.forEach(s => { try { s.onended = null; s.stop(); } catch (e) { /* ignore */ } }); liveSources.clear(); }
 
-async function speakNatural(text, opts, my) {
+async function speakNatural(eng, text, opts, my) {
   const ctx = await audioCtx();
-  const voice = voiceOf(opts);
+  const voice = voiceOf(eng, opts);
   const rateMul = Math.max(0.75, Math.min(1.25, opts.rate || S.settings.rate || 1));
   let offset = 0;
-  const jobs = split(text).map(p => { const at = text.indexOf(p, offset); offset = at >= 0 ? at + p.length : offset; return { p, at: Math.max(0, at), job: synth(p, voice, 0) }; });
+  const t0 = performance.now();
+  const jobs = split(text).map(p => { const at = text.indexOf(p, offset); offset = at >= 0 ? at + p.length : offset; return { p, at: Math.max(0, at), job: synth(eng, p, voice, 0) }; });
   let tEnd = ctx.currentTime, first = true;
   for (const j of jobs) {
     let r;
     try { r = await j.job; } catch (e) { if (first) throw e; break; }
     if (my !== speakToken) return false;
+    if (first && opts.onFirst) opts.onFirst(performance.now() - t0);
     const buf = ctx.createBuffer(1, r.audio.length, r.rate); buf.copyToChannel(r.audio, 0);
     const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rateMul; src.connect(ctx.destination);
     const dur = buf.duration / rateMul;
@@ -153,14 +176,16 @@ async function speakNatural(text, opts, my) {
 }
 
 export function stopSpeaking() { speakToken++; try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } stopNatural(); speechEvents.dispatchEvent(new Event('end')); }
+// opts: { gender, kv, rate, engine ('phone' | 'tts' | 'kokoro' to force one, e.g. in the Voice lab), voiceURI, onFirst(ms) }
 export function speak(text, opts = {}) {
   if (!text) return Promise.resolve(false);
-  if (natural.active && navigator.onLine !== undefined) {
+  const eng = opts.engine ? (opts.engine === 'kokoro' ? kokoro : opts.engine === 'tts' ? piper : null) : natural.engine;
+  if (eng && (eng.installed || opts.engine)) {
     stopSpeaking();
     const my = speakToken;
-    if (!natural.loaded) natural.load().catch(() => {});
-    if (natural.loaded) return speakNatural(text, opts, my).then(ok => { if (my === speakToken) speechEvents.dispatchEvent(new Event('end')); return ok; })
-      .catch(() => speakPhone(text, opts));
+    if (!eng.loaded) { const l = eng.load(); if (!opts.engine) l.catch(() => {}); else return l.then(() => speak(text, opts)); }
+    if (eng.loaded) return speakNatural(eng, text, opts, my).then(ok => { if (my === speakToken) speechEvents.dispatchEvent(new Event('end')); return ok; })
+      .catch(err => { if (opts.engine) throw err; return speakPhone(text, opts); });
   }
   return speakPhone(text, opts);
 }
@@ -170,14 +195,15 @@ function speakPhone(text, opts = {}) {
     stopSpeaking();
     const my = speakToken;
     const u = new SpeechSynthesisUtterance(text);
-    const v = pickVoice(opts.gender || 'f');
+    const t0 = performance.now();
+    const v = (opts.voiceURI && englishVoices().find(x => x.voiceURI === opts.voiceURI)) || pickVoice(opts.gender || 'f');
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
     u.rate = opts.rate || S.settings.rate || 1;
     if (opts.pitch) u.pitch = opts.pitch;
     let done = false;
     const finish = ok => { if (done) return; done = true; clearTimeout(timer); if (my === speakToken) speechEvents.dispatchEvent(new Event('end')); resolve(ok && my === speakToken); };
     let started = false;
-    const begin = () => { if (started || my !== speakToken) return; started = true; speechEvents.dispatchEvent(new CustomEvent('start', { detail: { text, rate: u.rate, t: performance.now() } })); };
+    const begin = () => { if (started || my !== speakToken) return; started = true; if (opts.onFirst) opts.onFirst(performance.now() - t0); speechEvents.dispatchEvent(new CustomEvent('start', { detail: { text, rate: u.rate, t: performance.now() } })); };
     u.onstart = begin;
     u.onboundary = e => { begin(); speechEvents.dispatchEvent(new CustomEvent('boundary', { detail: { i: e.charIndex, n: e.charLength || 0, name: e.name, text } })); };
     setTimeout(begin, 120); // some iOS versions never fire 'start'
@@ -188,6 +214,8 @@ function speakPhone(text, opts = {}) {
     try { speechSynthesis.speak(u); } catch (e) { finish(false); }
   });
 }
+// How human an iPhone voice is, from its identifier.
+export function voiceQuality(v) { const s = (v.voiceURI + ' ' + v.name).toLowerCase(); return s.includes('premium') ? 'premium' : s.includes('enhanced') ? 'enhanced' : 'compact'; }
 
 /* ---------- One microphone for the whole session ---------- */
 // iPhone asks for permission every time a page opens the mic. So open it once and keep it:
